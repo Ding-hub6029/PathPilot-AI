@@ -54,7 +54,7 @@ the ETH card and the evidence drawer. Let the demo play under the words.
 
 ## 1:30–2:20 — Innovation: what other tools don't do
 
-Shots, in order: simulate panel (budget +10,000 pounds → 74 rules flip);
+Shots, in order: simulate panel (budget +10,000 pounds → the fee rule clears);
 why-not MIT (gap 931 pounds, fix: budget 50,932); devil's advocate
 (Zurich 14 programmes vs Lausanne 11 — a difference of 3); improvement
 plan (German C1, 8-week plan); the reliability boundary line; Gaokao
@@ -63,7 +63,7 @@ route (UCL foundation year; Imperial does not accept Gaokao); FX
 
 > "Here is what other tools don't do. Change one thing — say, your
 > budget — and PathPilot shows exactly what flips: ten thousand pounds
-> more turns 74 rules green. Ask why not MIT, and it names the one gap:
+> more clears the fee rule. Ask why not MIT, and it names the one gap:
 > 931 pounds short on fees. Turn on devil's advocate, and it argues
 > against your own preferences — with numbers the engine computed, not
 > the model. And every AI sentence is checked against verified data, with
