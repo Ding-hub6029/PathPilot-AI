@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { RTL_LOCALES, useApp } from '../lib/store';
 
 /**
@@ -19,6 +19,17 @@ import { RTL_LOCALES, useApp } from '../lib/store';
  *   to 100% opacity on hover and are clickable to centre them.
  * - Mobile: arrows + swipe; the track is clipped by overflow-hidden
  *   so cards never spill off the page.
+ * - Round 37 (2026-11-29): on narrow phones (<640px) only the centre
+ *   card and its near neighbours (index ±2) are in the DOM. Before,
+ *   ALL cards rendered (41 for cases) and every next/prev re-animated
+ *   all of them with 3D transforms — the heaviest switch on the page,
+ *   and the only one that killed the user's iPhone WebKit process
+ *   ("cannot open this webpage" / "a problem repeatedly occurred").
+ *   News (12) and reviews (18) never crashed. Radius 2 keeps the
+ *   slide smooth: the card that becomes the new side card was already
+ *   in the DOM at opacity 0 and transitions to 0.4; the card leaving
+ *   the window was already at opacity 0, so nothing pops. Desktop
+ *   (sm+) renders everything exactly as before.
  * - No stars anywhere: this carousel never invents a rating.
  */
 
@@ -39,16 +50,62 @@ export function FanCarousel<T>({
   const [index, setIndex] = useState(0);
   const [cardW, setCardW] = useState(340);
   const [containerW, setContainerW] = useState(800);
+  // Round 37: window the DOM on narrow phones (<640px, Tailwind `sm`).
+  // matchMedia, not a CSS class: the distant cards must not be IN the
+  // DOM, not merely hidden. Server renders the full row (isNarrow
+  // starts false); the effect corrects it on mount, same pattern as
+  // the card/container measurement below.
+  const [isNarrow, setIsNarrow] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const touchXRef = useRef<number | null>(null);
 
   const GAP = 16;
+  // Round 37: cards rendered on narrow screens — centre ± RADIUS.
+  // Radius 2 (5 cards max): the entering side card is already mounted
+  // at opacity 0 when it slides in, so the 500ms transition stays
+  // smooth; radius 1 would pop it in at opacity 0.4 with no transition.
+  const WINDOW_RADIUS = 2;
+
+  // Round 37b: glide the carousel height instead of jumping it.
+  // With windowing the row height is the tallest card IN THE WINDOW,
+  // which changes as the window slides (853px with a long multi-offer
+  // card in it, 339px without) — without this, the arrows and
+  // everything below would jump ~500px on a click. We measure the
+  // track height after layout and set it explicitly on the container
+  // with a height transition, so the container glides between heights.
+  // The track itself is content-height (tallest rendered card), so
+  // the measured value is always exact; the centre card's text sits
+  // at the top of its card, so nothing readable is ever clipped
+  // while the container grows. Desktop: all cards render, the height
+  // never changes, this is a no-op.
+  const trackRef = useRef<HTMLDivElement>(null);
+  const [trackH, setTrackH] = useState<number | null>(null);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 639px)');
+    const update = () => setIsNarrow(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
 
   useEffect(() => {
     const measure = () => {
       if (containerRef.current) setContainerW(containerRef.current.clientWidth);
-      if (cardRef.current) setCardW(cardRef.current.getBoundingClientRect().width);
+      // Round 37: offsetWidth, NOT getBoundingClientRect().width.
+      // The ref sits on the centre card, whose scale animates 0.82→1
+      // over 550ms on every switch — and with windowing the container
+      // height changes as the window slides, so the ResizeObserver
+      // fires mid-transition. A rect read then returns the SCALED
+      // width (~213px at scale 0.7), which corrupts the track offset
+      // and pushes the centre card off-centre. offsetWidth is the
+      // layout width and is unaffected by transforms.
+      if (cardRef.current) setCardW(cardRef.current.offsetWidth);
+      // Round 37b: keep the explicit container height in sync on
+      // resizes too (the ResizeObserver fires when the container
+      // resizes; identical values bail out, so no loop).
+      if (trackRef.current) setTrackH(trackRef.current.offsetHeight);
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -58,6 +115,15 @@ export function FanCarousel<T>({
   }, []);
 
   const count = items.length;
+
+  // Round 37b: re-measure the track height after layout whenever the
+  // window or the locale changes (locale switches re-render the cards
+  // with different text, so heights change). useLayoutEffect, not
+  // useEffect: the height must be set before paint, otherwise the
+  // container jumps for one frame before the transition starts.
+  useLayoutEffect(() => {
+    if (trackRef.current) setTrackH(trackRef.current.offsetHeight);
+  }, [index, isNarrow, count, locale]);
   // No wrap-around: wrapping would teleport the track (the card at the
   // far end is positioned far away, not next to the centre), so the
   // slide would jump instead of gliding. The arrows simply stop at the
@@ -71,7 +137,12 @@ export function FanCarousel<T>({
 
   // Track offset that centres the current card. In RTL the flex row
   // runs right-to-left, so the sign flips.
-  const offset = (containerW - cardW) / 2 - index * (cardW + GAP);
+  // Round 37: on narrow screens only [lo, hi] is rendered, so the
+  // centre card sits at flex position (index - lo), not `index`.
+  // Desktop (isNarrow false) keeps lo = 0 — byte-identical math.
+  const lo = isNarrow ? Math.max(0, index - WINDOW_RADIUS) : 0;
+  const hi = isNarrow ? Math.min(count - 1, index + WINDOW_RADIUS) : count - 1;
+  const offset = (containerW - cardW) / 2 - (index - lo) * (cardW + GAP);
   const trackX = isRtl ? -offset : offset;
 
   const onTouchStart = (e: React.TouchEvent) => { touchXRef.current = e.touches[0].clientX; };
@@ -100,6 +171,10 @@ export function FanCarousel<T>({
 
       <div ref={containerRef}
         className="perspective-1200 mt-8 overflow-hidden"
+        // Round 37b: explicit height (measured from the track) so the
+        // container glides between window heights instead of jumping.
+        // Null on first paint = natural height, no visual change.
+        style={trackH === null ? undefined : { height: `${trackH}px`, transition: 'height .5s var(--ease-enter)' }}
         onTouchStart={onTouchStart}
         onTouchEnd={onTouchEnd}
         onKeyDown={onKeyDown}
@@ -109,10 +184,12 @@ export function FanCarousel<T>({
         aria-label={title}
       >
         <div
+          ref={trackRef}
           className="flex gap-4 transition-transform duration-500"
           style={{ transform: `translateX(${trackX}px)`, transitionTimingFunction: 'cubic-bezier(.22,1,.36,1)' }}
         >
-          {items.map((item, i) => {
+          {Array.from({ length: hi - lo + 1 }, (_, j) => lo + j).map((i) => {
+            const item = items[i];
             const dist = i - index;
             const abs = Math.abs(dist);
             const isCenter = dist === 0;
@@ -124,7 +201,11 @@ export function FanCarousel<T>({
             return (
               <div
                 key={i}
-                ref={i === 0 ? cardRef : undefined}
+                // Round 37: measure the centre card, which is always
+                // mounted. Before, card 0 was measured — on narrow
+                // screens it leaves the window once index > 2 and
+                // cardW would freeze at a stale (possibly scaled) value.
+                ref={i === index ? cardRef : undefined}
                 role="group"
                 aria-roledescription="slide"
                 aria-label={`${i + 1} / ${count}`}
