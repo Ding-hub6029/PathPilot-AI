@@ -68,7 +68,25 @@ export function WelcomeBanner() {
         <p className="mt-0.5 text-sm text-white/85">{checked ? t('home.welcomeBackBody') : t('home.welcomeBody')}</p>
         {!checked && <p className="mt-1 text-sm font-semibold text-amber">{t('results.empty')}</p>}
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      {/* Round 36: on narrow phones the buttons MUST be on their own row.
+          Before, this div was `flex shrink-0` (basis auto, ~282px): the
+          outer row is `flex-wrap`, so whether the buttons wrapped was
+          decided by flex line-breaking on flex-basis — smiley 48 + text
+          basis 0% + buttons ~282 + gaps 32. Whenever that sum fit the
+          row (narrower iOS font metrics, no scrollbar gutter, wider
+          phone), everything landed on ONE line and the text item —
+          flex-basis 0% with min-width 0 — collapsed to the leftover
+          free space (~59px at 500px in the VM's Chromium): its words
+          wrapped one-per-line and overflowed rightward out of the box
+          while the shrink-0 buttons painted over them (user's iPhone
+          Chrome screenshot, 2026-11-29). `w-full` makes the buttons'
+          basis 100% so they can NEVER share the text's line below sm:
+          line 1 is always smiley + full-width text, line 2 the buttons.
+          `flex-wrap` lets CTA + Close wrap at 320px (283px of buttons
+          in a 256px row). At sm+ `sm:w-auto sm:flex-nowrap` restores
+          the exact current row layout. No wording, colour or desktop
+          change. */}
+      <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap">
         {checked ? (
           <Link href="/results" className="btn-press rounded-full bg-amber px-5 py-2.5 font-semibold text-navy">{t('home.welcomeBackCta')}</Link>
         ) : (
